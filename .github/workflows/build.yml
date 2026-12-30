@@ -1,0 +1,56 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64 zip
+
+      - name: Build Apex.asi
+        run: make win
+
+      - name: Verify binary imports and strings
+        run: |
+          IMPORTS=$(x86_64-w64-mingw32-objdump -p release/Apex.asi | grep "DLL Name:" | awk '{print $3}')
+          echo "Imports: $IMPORTS"
+          test "$IMPORTS" = "KERNEL32.dll"
+          if strings release/Apex.asi | grep -iE "/home/|mingw|gcc|runner"; then
+            echo "Found leaked strings in Apex.asi"
+            exit 1
+          fi
+
+      - name: Package release zip
+        run: |
+          cd release
+          zip "../Hotshot Racing.zip" Apex.asi Apex.ini README.txt
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hotshot-Racing
+          path: Hotshot Racing.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Hotshot Racing.zip
+          generate_release_notes: true
